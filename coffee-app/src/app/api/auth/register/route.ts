@@ -9,41 +9,82 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { email, password, name, role } = body;
 
+    console.log('Registration attempt:', { email, name, role });
+
     if (!email || !password) {
+      console.log('Missing email or password');
       return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      console.log('Invalid email format');
+      return NextResponse.json({ error: 'Invalid email format' }, { status: 400 });
     }
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {
+      console.log('User already exists:', email);
       return NextResponse.json({ error: 'User already exists' }, { status: 400 });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
+    console.log('Password hashed successfully');
 
+    // First create the user
     const user = await prisma.user.create({
       data: {
         email,
         password: hashedPassword,
-        name,
+        name: name || null,
         role: role || 'CUSTOMER',
-        // Create stamp card for customers automatically
-        stampCard: role !== 'OWNER' ? {
-          create: {
+      },
+    });
+    console.log('User created:', user.id);
+
+    // Then create stamp card for customers if needed
+    if (role !== 'OWNER') {
+      try {
+        await prisma.stampCard.create({
+          data: {
+            userId: user.id,
             currentStamps: 0,
             maxStamps: 10
           }
-        } : undefined
-      },
-    });
+        });
+        console.log('Stamp card created for user:', user.id);
+      } catch (stampError) {
+        console.error('Error creating stamp card:', stampError);
+        // Don't fail registration if stamp card creation fails
+      }
+    }
 
     const token = signToken({ id: user.id, email: user.email, role: user.role });
-    
-    const cookieStore = await cookies();
-    cookieStore.set('token', token, { httpOnly: true, path: '/' });
+    console.log('Token generated');
 
-    return NextResponse.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+    try {
+      const cookieStore = await cookies();
+      cookieStore.set('token', token, { httpOnly: true, path: '/', secure: false });
+      console.log('Cookie set');
+    } catch (cookieError) {
+      console.error('Error setting cookie:', cookieError);
+      // Don't fail registration if cookie setting fails
+    }
+
+    return NextResponse.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role
+      }
+    });
   } catch (error) {
-    console.error(error);
-    return NextResponse.json({ error: 'Something went wrong' }, { status: 500 });
+    console.error('Registration error:', error);
+    return NextResponse.json({
+      error: 'Something went wrong',
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined
+    }, { status: 500 });
   }
 }

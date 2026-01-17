@@ -1,0 +1,38 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String
+  name      String?
+  role      String   @default("CUSTOMER") // "CUSTOMER" or "OWNER"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  stampCard StampCard?
+}
+
+model StampCard {
+  id            Int           @id @default(autoincrement())
+  userId        Int           @unique
+  user          User          @relation(fields: [userId], references: [id])
+  currentStamps Int           @default(0)
+  maxStamps     Int           @default(10)
+  updatedAt     DateTime      @updatedAt
+  transactions  Transaction[]
+}
+
+model Transaction {
+  id          Int       @id @default(autoincrement())
+  stampCardId Int
+  stampCard   StampCard @relation(fields: [stampCardId], references: [id])
+  amount      Int       // Number of stamps added (or removed if negative, for redemption)
+  createdAt   DateTime  @default(now())
+}
